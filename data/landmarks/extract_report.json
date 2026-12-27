@@ -1,0 +1,132 @@
+{
+  "timestamp_utc": "2026-12-27T15:47:05.064805+00:00",
+  "source_dir": "E:\\alpha\\data\\yolo\\images",
+  "source_layout": "yolo_flat",
+  "feature_mode": "geo",
+  "feature_dim": 110,
+  "max_per_class": 0,
+  "min_det_conf": 0.3,
+  "classes_sha256": "084fae3f3626f400ac35f53f227dd445b1115a8eeb7aa6811f3f88abce2312d4",
+  "num_classes": 29,
+  "classes": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "E",
+    "F",
+    "G",
+    "H",
+    "I",
+    "J",
+    "K",
+    "L",
+    "M",
+    "N",
+    "O",
+    "P",
+    "Q",
+    "R",
+    "S",
+    "T",
+    "U",
+    "V",
+    "W",
+    "X",
+    "Y",
+    "Z",
+    "del",
+    "nothing",
+    "space"
+  ],
+  "splits": {
+    "train": {
+      "total_images": 5506,
+      "saved_samples": 5266,
+      "unreadable": 0,
+      "zero_hand_skipped": 0,
+      "nothing_skipped": 240,
+      "X_shape": [
+        5266,
+        110
+      ],
+      "X_raw_shape": [
+        5266,
+        63
+      ],
+      "y_shape": [
+        5266
+      ],
+      "npz_path": "E:\\alpha\\data\\landmarks\\train.npz"
+    },
+    "val": {
+      "total_images": 709,
+      "saved_samples": 679,
+      "unreadable": 0,
+      "zero_hand_skipped": 0,
+      "nothing_skipped": 30,
+      "X_shape": [
+        679,
+        110
+      ],
+      "X_raw_shape": [
+        679,
+        63
+      ],
+      "y_shape": [
+        679
+      ],
+      "npz_path": "E:\\alpha\\data\\landmarks\\val.npz"
+    },
+    "test": {
+      "total_images": 681,
+      "saved_samples": 651,
+      "unreadable": 0,
+      "zero_hand_skipped": 0,
+      "nothing_skipped": 30,
+      "X_shape": [
+        651,
+        110
+      ],
+      "X_raw_shape": [
+        651,
+        63
+      ],
+      "y_shape": [
+        651
+      ],
+      "npz_path": "E:\\alpha\\data\\landmarks\\test.npz"
+    }
+  },
+  "per_class_train_saved": {
+    "A": 185,
+    "B": 177,
+    "C": 169,
+    "D": 203,
+    "E": 182,
+    "F": 229,
+    "G": 211,
+    "H": 202,
+    "I": 205,
+    "J": 214,
+    "K": 223,
+    "L": 205,
+    "M": 150,
+    "N": 110,
+    "O": 174,
+    "P": 169,
+    "Q": 175,
+    "R": 217,
+    "S": 206,
+    "T": 184,
+    "U": 189,
+    "V": 205,
+    "W": 208,
+    "X": 181,
+    "Y": 202,
+    "Z": 194,
+    "del": 147,
+    "nothing": 0,
+    "space": 150
+  }
+}

@@ -1,0 +1,31 @@
+# Virtual environment & local caches
+.venv/
+.cache/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Raw dataset & generated image splits (too large for Git)
+archive.zip
+data/raw/
+data/cnn/
+data/yolo/images/
+data/yolo/labels/
+data/yolo/*.cache
+
+# Personal calibration captures & live diagnostic logs
+data/landmarks/custom_calib*.npz
+*.jsonl
+
+# Nested third-party clone (clone separately via README instructions)
+yolov5/
+
+# Verbose YOLOv5 training run logs / TensorBoard events
+models/yolo/runs/
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.tmp
+.vscode/
+.idea/

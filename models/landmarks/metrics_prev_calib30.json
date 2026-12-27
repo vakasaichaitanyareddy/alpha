@@ -1,0 +1,252 @@
+{
+  "model_name": "landmark_resnet_mlp_calibrated",
+  "timestamp_utc": "2026-12-27T16:14:36.004166+00:00",
+  "device": "CPU",
+  "feature_mode": "geo",
+  "feature_dim": 110,
+  "calib_path": "E:\\alpha\\data\\landmarks\\custom_calib.npz",
+  "calib_train_samples": 165,
+  "calib_weight": 1.0,
+  "has_unknown_class": true,
+  "temperature": 0.79554,
+  "val_ece_before_temp": 0.0402,
+  "val_ece_after_temp": 0.00981,
+  "training_seconds": 57.36,
+  "epochs_ran": 64,
+  "num_parameters": 197662,
+  "model_size_mb": 2.325,
+  "model_path": "E:\\alpha\\models\\landmarks\\best_landmark_mlp.keras",
+  "feature_meta_path": "E:\\alpha\\models\\landmarks\\feature_meta.json",
+  "classes_sha256": "084fae3f3626f400ac35f53f227dd445b1115a8eeb7aa6811f3f88abce2312d4",
+  "num_classes": 30,
+  "classes": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "E",
+    "F",
+    "G",
+    "H",
+    "I",
+    "J",
+    "K",
+    "L",
+    "M",
+    "N",
+    "O",
+    "P",
+    "Q",
+    "R",
+    "S",
+    "T",
+    "U",
+    "V",
+    "W",
+    "X",
+    "Y",
+    "Z",
+    "del",
+    "nothing",
+    "space",
+    "unknown"
+  ],
+  "test_accuracy": 0.98003,
+  "macro_precision": 0.97953,
+  "macro_recall": 0.97459,
+  "macro_f1": 0.97608,
+  "test_ece": 0.01141,
+  "per_class_f1": {
+    "A": 0.9796,
+    "B": 0.9744,
+    "C": 1.0,
+    "D": 1.0,
+    "E": 1.0,
+    "F": 1.0,
+    "G": 0.9811,
+    "H": 0.9388,
+    "I": 0.9787,
+    "J": 0.9778,
+    "K": 0.9825,
+    "L": 1.0,
+    "M": 0.9091,
+    "N": 0.875,
+    "O": 1.0,
+    "P": 0.9744,
+    "Q": 0.9474,
+    "R": 0.9804,
+    "S": 0.9804,
+    "T": 1.0,
+    "U": 0.9796,
+    "V": 0.9804,
+    "W": 1.0,
+    "X": 1.0,
+    "Y": 1.0,
+    "Z": 0.9804,
+    "del": 0.9744,
+    "space": 0.9362
+  },
+  "top_confused_pairs": [
+    {
+      "true": "B",
+      "pred": "space",
+      "count": 1
+    },
+    {
+      "true": "G",
+      "pred": "H",
+      "count": 1
+    },
+    {
+      "true": "H",
+      "pred": "M",
+      "count": 1
+    },
+    {
+      "true": "I",
+      "pred": "V",
+      "count": 1
+    },
+    {
+      "true": "J",
+      "pred": "Z",
+      "count": 1
+    },
+    {
+      "true": "K",
+      "pred": "H",
+      "count": 1
+    },
+    {
+      "true": "M",
+      "pred": "space",
+      "count": 1
+    },
+    {
+      "true": "N",
+      "pred": "M",
+      "count": 1
+    },
+    {
+      "true": "N",
+      "pred": "space",
+      "count": 1
+    },
+    {
+      "true": "Q",
+      "pred": "P",
+      "count": 1
+    }
+  ],
+  "kaggle_test_metrics": {
+    "samples": 651,
+    "classes_evaluated": 28,
+    "accuracy": 0.98003,
+    "macro_precision": 0.97953,
+    "macro_recall": 0.97459,
+    "macro_f1": 0.97608,
+    "ece": 0.01141,
+    "per_class_f1": {
+      "A": 0.9796,
+      "B": 0.9744,
+      "C": 1.0,
+      "D": 1.0,
+      "E": 1.0,
+      "F": 1.0,
+      "G": 0.9811,
+      "H": 0.9388,
+      "I": 0.9787,
+      "J": 0.9778,
+      "K": 0.9825,
+      "L": 1.0,
+      "M": 0.9091,
+      "N": 0.875,
+      "O": 1.0,
+      "P": 0.9744,
+      "Q": 0.9474,
+      "R": 0.9804,
+      "S": 0.9804,
+      "T": 1.0,
+      "U": 0.9796,
+      "V": 0.9804,
+      "W": 1.0,
+      "X": 1.0,
+      "Y": 1.0,
+      "Z": 0.9804,
+      "del": 0.9744,
+      "space": 0.9362
+    },
+    "top_confused_pairs": [
+      {
+        "true": "B",
+        "pred": "space",
+        "count": 1
+      },
+      {
+        "true": "G",
+        "pred": "H",
+        "count": 1
+      },
+      {
+        "true": "H",
+        "pred": "M",
+        "count": 1
+      },
+      {
+        "true": "I",
+        "pred": "V",
+        "count": 1
+      },
+      {
+        "true": "J",
+        "pred": "Z",
+        "count": 1
+      },
+      {
+        "true": "K",
+        "pred": "H",
+        "count": 1
+      },
+      {
+        "true": "M",
+        "pred": "space",
+        "count": 1
+      },
+      {
+        "true": "N",
+        "pred": "M",
+        "count": 1
+      },
+      {
+        "true": "N",
+        "pred": "space",
+        "count": 1
+      },
+      {
+        "true": "Q",
+        "pred": "P",
+        "count": 1
+      }
+    ]
+  },
+  "custom_holdout_metrics": {
+    "samples": 55,
+    "classes_evaluated": 2,
+    "accuracy": 1.0,
+    "macro_precision": 1.0,
+    "macro_recall": 1.0,
+    "macro_f1": 1.0,
+    "ece": 0.00604,
+    "per_class_f1": {
+      "A": 1.0,
+      "unknown": 1.0
+    },
+    "top_confused_pairs": []
+  },
+  "artifacts": {
+    "weights": "E:\\alpha\\models\\landmarks\\best_landmark_mlp.keras",
+    "feature_meta": "E:\\alpha\\models\\landmarks\\feature_meta.json",
+    "training_curves": "E:\\alpha\\models\\landmarks\\training_curves.png",
+    "confusion_matrix": "E:\\alpha\\models\\landmarks\\confusion_matrix.png"
+  }
+}

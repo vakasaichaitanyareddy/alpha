@@ -1,0 +1,64 @@
+# ==============================================================================
+# ASL Alphabet Recognition — Isolated Local Virtual Environment Requirements
+# Python target: 3.11.x (Windows 64-bit)
+# ZERO external APIs, ZERO cloud inference SDKs.
+#
+# ISOLATED INSTALL (PowerShell, inside E:\alpha):
+#   python -m venv E:\alpha\.venv
+#   E:\alpha\.venv\Scripts\Activate.ps1
+#   $env:PIP_CACHE_DIR="E:\alpha\.cache\pip"
+#   $env:TEMP="E:\alpha\.cache\tmp"; $env:TMP="E:\alpha\.cache\tmp"
+#   python -m pip install --upgrade pip
+#   pip install -r requirements.txt
+#
+# IMPORTANT COMPATIBILITY NOTES:
+# 1. Host Python currently has torch==2.2.2 + torchvision==0.22.1, which is an
+#    INVALID pair (torchvision 0.22.1 requires torch 2.7.x). Inside this
+#    isolated .venv we pair torch==2.2.2 with torchvision==0.17.2 without
+#    touching host/global Python site-packages.
+# 2. numpy is pinned to 1.26.4 (<2.0) because torch 2.2.2, mediapipe 0.10.21,
+#    and tensorflow 2.16.2 all require NumPy 1.x ABI compatibility.
+# 3. mediapipe==0.10.21 includes the stable mp.solutions.hands API and pulls
+#    opencv-contrib-python. Do NOT mix opencv-python and opencv-contrib-python
+#    if pip check flags a conflict; opencv-contrib-python provides full cv2.
+# 4. PyTorch CPU vs CUDA wheel: default PyPI installs CPU on Windows. If you
+#    have an NVIDIA GPU (CUDA 11.8/12.1), install torch==2.2.2 and
+#    torchvision==0.17.2 from the matching PyTorch wheel index BEFORE pip -r.
+# ==============================================================================
+
+# --- Core numerics & serialization (NumPy 1.x ABI) ---
+numpy==1.26.4
+protobuf==4.25.5
+PyYAML==6.0.2
+tqdm==4.66.5
+
+# --- Computer Vision & Hand Landmarks ---
+# opencv-contrib-python satisfies both `import cv2` and mediapipe's OpenCV dep.
+opencv-contrib-python==4.10.0.84
+# Pin jax/jaxlib/ml-dtypes for numpy==1.26.4 & tensorflow==2.16.2 to prevent pip backtracking.
+jax==0.4.30
+jaxlib==0.4.30
+ml-dtypes==0.3.2
+mediapipe==0.10.21
+Pillow==10.4.0
+
+# --- Data, Plotting & Metrics ---
+pandas==2.2.3
+matplotlib==3.9.2
+scikit-learn==1.5.2
+scipy==1.14.1
+seaborn==0.13.2
+
+# --- Model 1: TensorFlow / Keras CNN ---
+tensorflow==2.16.2
+# Pin keras==3.4.1 because newer Keras 3.x (>=3.10) uses NumPy 2.0 copy=None semantics.
+keras==3.4.1
+
+# --- Model 2: PyTorch / Local YOLOv5 clone ---
+torch==2.2.2
+torchvision==0.17.2
+psutil==6.1.0
+thop==0.1.1.post2209072238
+# Note: YOLOv5's local train.py/val.py imports `requests` internally in utils,
+# but this project sets WANDB_MODE=disabled and performs ZERO cloud inference.
+requests==2.32.3
