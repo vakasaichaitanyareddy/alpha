@@ -180,7 +180,6 @@ def run_cnn_loop(args, classes: List[str]) -> int:
     prev_t = time.perf_counter()
     fps_ema = 0.0
     frames = 0
-
     try:
         with mp_hands.Hands(
             static_image_mode=False,
@@ -372,6 +371,10 @@ def run_landmarks_loop(args, classes: List[str]) -> int:
     prev_t = time.perf_counter()
     fps_ema = 0.0
     frames = 0
+    video_writer = None
+    if args.record_output is not None:
+        args.record_output.parent.mkdir(parents=True, exist_ok=True)
+        print(f"[VIDEO] Saving annotated webcam frames -> {args.record_output}")
 
     try:
         with mp_hands.Hands(
@@ -531,6 +534,20 @@ def run_landmarks_loop(args, classes: List[str]) -> int:
                     hand_detected=hand_detected,
                     top_k=top_k,
                 )
+                if args.record_output is not None:
+                    if video_writer is None:
+                        source_fps = cap.get(cv2.CAP_PROP_FPS)
+                        record_fps = source_fps if 5 <= source_fps <= 60 else 25.0
+                        height, width = frame.shape[:2]
+                        video_writer = cv2.VideoWriter(
+                            str(args.record_output),
+                            cv2.VideoWriter_fourcc(*"mp4v"),
+                            record_fps,
+                            (width, height),
+                        )
+                        if not video_writer.isOpened():
+                            raise RuntimeError(f"Could not create video file: {args.record_output}")
+                    video_writer.write(frame)
                 cv2.imshow("ASL Alphabet Recognition - Local Webcam", frame)
 
                 frames += 1
@@ -545,6 +562,8 @@ def run_landmarks_loop(args, classes: List[str]) -> int:
                     candidate_label = None
                     candidate_streak = 0
     finally:
+        if video_writer is not None:
+            video_writer.release()
         if log_fp is not None:
             log_fp.close()
         cap.release()
@@ -699,12 +718,15 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--mirror", action="store_true", help="Horizontally flip webcam frame (note: mirrors ASL handedness).")
     parser.add_argument("--no-draw-landmarks", action="store_true", help="Skip drawing the 21-point skeleton overlay to reduce display overhead.")
     parser.add_argument("--max-frames", type=int, default=0, help="Stop after N frames (0 = run until q/ESC).")
+    parser.add_argument("--record-output", type=Path, default=None, help="Save annotated landmark webcam frames as MP4 (landmarks model only).")
     parser.add_argument("--cache-dir", type=Path, default=config.CACHE_DIR)
     return parser
 
 
 def main() -> int:
     args = build_arg_parser().parse_args()
+    if args.record_output is not None and args.model != "landmarks":
+        raise SystemExit("--record-output is supported with --model landmarks only.")
     config.configure_local_caches(args.cache_dir)
 
     classes, classes_sha = config.load_canonical_classes(args.classes_json, args.classes_txt)

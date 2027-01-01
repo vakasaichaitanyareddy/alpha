@@ -8,6 +8,7 @@ __pycache__/
 # Raw dataset & generated image splits (too large for Git)
 archive.zip
 data/raw/
+data/landmarks/full/
 data/cnn/
 data/yolo/images/
 data/yolo/labels/

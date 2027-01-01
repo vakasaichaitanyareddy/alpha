@@ -6,6 +6,8 @@ Local American Sign Language (ASL) alphabet recognition project using the Kaggle
 2. **Model 2 — PyTorch YOLOv5 (`src/train_yolo.py`)**: Single-stage object detector trained on auto-generated MediaPipe normalized bounding boxes via a local `E:\alpha\yolov5` clone.
 3. **Model 3 — Landmark ResNet-MLP (`src/train_landmarks.py`)**: Classifies detected hand landmarks. It has 28 sign outputs; `nothing` is represented by the inference state “No hand,” since no landmarks exist for that class. Optional webcam calibration can add an `unknown` output.
 
+The full landmark checkpoint reaches **99.32% accuracy / 99.22% macro F1** on 6,609 held-out detected-hand samples across 28 classes. Its compiled model-only CPU forward pass averages **0.80 ms** (1,254 inferences/s); this excludes MediaPipe and webcam capture. See [the full benchmark](reports/benchmark.md).
+
 The CNN and YOLO datasets use the canonical 29-class mapping for their respective training formats. The landmark classifier deliberately excludes `nothing`; matching class fingerprints do not mean the models solve identical tasks.
 
 > **Offline / Privacy Guarantee:** Zero external APIs, zero cloud inference calls, zero telemetry (`WANDB_MODE=disabled`, `COMET_MODE=disabled`, `CLEARML_OFF=1`). All caches and temp directories stay inside `E:\alpha\.cache`.
@@ -27,8 +29,10 @@ E:\alpha\
 │   ├── __init__.py
 │   ├── train_cnn.py                     # Model 1: Keras CNN + plots + confusion matrix + metrics.json
 │   ├── train_yolo.py                    # Model 2: Local YOLOv5 train.py/val.py wrapper + metrics.json
+│   ├── train_landmarks.py               # Model 3: ResNet-MLP over MediaPipe geometric features
+│   ├── landmark_runtime.py              # Shared compiled inference helper
 │   ├── benchmark.py                     # Side-by-side quality/size/latency/FPS comparison -> reports/benchmark.md
-│   └── webcam_infer.py                  # Live OpenCV webcam inference (--model cnn | yolo) + majority-vote smoothing
+│   └── webcam_infer.py                  # Live OpenCV webcam inference (--model cnn | yolo | landmarks)
 ├── data/                                # Created by prepare_dataset.py
 │   ├── raw/asl_alphabet_train/asl_alphabet_train/
 │   ├── classes.json                     # Single canonical mapping (source of truth)
@@ -38,7 +42,8 @@ E:\alpha\
 │   └── yolo/{images,labels}/{train,val,test}/ + data.yaml
 ├── models/
 │   ├── cnn/                             # best_cnn.keras, training_curves.png, confusion_matrix.png, metrics.json
-│   └── yolo/                            # best.pt, metrics.json, runs/
+│   ├── yolo/                            # best.pt, metrics.json, runs/
+│   └── landmarks/full_28/               # Full-data 28-class checkpoint, feature metadata, and metrics
 ├── reports/
 │   └── benchmark.md                     # Generated side-by-side Markdown table
 ├── yolov5/                              # Local clone of ultralytics/yolov5 (created in setup)
@@ -170,7 +175,12 @@ python src\webcam_infer.py --model yolo --camera 0 --smooth-window 7 --conf-thre
 
 # Model 3: MediaPipe landmarks -> geometric features -> full-data 28-class ResNet-MLP
 python src\webcam_infer.py --model landmarks --camera 0 --smooth-window 7
+
+# Save a short annotated MP4 while the live window runs (roughly 10–15 seconds)
+python src\webcam_infer.py --model landmarks --camera 0 --smooth-window 7 --record-output assets\landmark-demo.mp4 --max-frames 360
 ```
+
+The recording includes the live `HAND: DETECTED` / `HAND: NONE` status and Top-3 predictions. To embed a proof clip in this README, convert the MP4 to a compact GIF and add it under `assets/`.
 
 - Press **`q`** or **`ESC`** to exit cleanly.
 - Press **`r`** to reset the rolling majority-vote buffer.
