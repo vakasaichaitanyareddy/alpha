@@ -186,6 +186,17 @@ The recording includes the live `HAND: DETECTED` / `HAND: NONE` status and Top-3
 - Press **`r`** to reset the rolling majority-vote buffer.
 - Add `--mirror` if you prefer a selfie-style mirrored preview (**caveat:** mirroring flips ASL handedness).
 
+## Automated Tests and GitHub Actions
+
+Run the lightweight unit suite locally without installing the training stack or downloading the dataset:
+
+```powershell
+python -m pip install -r requirements-test.txt
+python -m pytest -q
+```
+
+GitHub Actions runs the same tests on pushes and pull requests targeting `main`. The suite covers class-map integrity, safe ZIP extraction, box and split helpers, landmark feature shapes, and webcam vote smoothing. It does not require a camera, model checkpoint, dataset, or the local YOLOv5 clone.
+
 ---
 
 ## Class-Index Alignment Rules (Critical)

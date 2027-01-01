@@ -1,0 +1,4 @@
+# Lightweight dependencies for the unit suite and GitHub Actions.
+numpy==1.26.4
+PyYAML==6.0.2
+pytest==8.3.5
