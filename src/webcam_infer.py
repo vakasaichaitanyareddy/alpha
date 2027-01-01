@@ -1,8 +1,9 @@
 """Local real-time OpenCV webcam inference for ASL Alphabet Recognition.
 
-Supports both trained models with zero external APIs or cloud calls:
+Supports the trained models with zero external APIs or cloud calls:
   - `--model cnn`  : MediaPipe Hands bounding box -> 128x128 padded square crop -> Keras CNN
   - `--model yolo` : Local YOLOv5 checkpoint via DetectMultiBackend (no torch.hub remote calls)
+  - `--model landmarks` : MediaPipe hand landmarks -> geometric features -> local ResNet-MLP
 
 Features:
   - Bounding box, raw & rolling majority-voted label, confidence score, and live FPS overlay
@@ -31,6 +32,7 @@ from scripts.prepare_dataset import (  # noqa: E402
     landmarks_to_normalized_box,
 )
 from scripts.extract_landmarks import extract_landmark_features  # noqa: E402
+from src.landmark_runtime import build_compiled_landmark_inference  # noqa: E402
 
 
 class RollingMajorityVote:
@@ -298,7 +300,7 @@ def run_landmarks_loop(args, classes: List[str]) -> int:
         os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
     import tensorflow as tf
 
-    weights_path = args.weights or (config.MODELS_DIR / "landmarks" / "best_landmark_mlp.keras")
+    weights_path = args.weights or config.LANDMARKS_BEST_MODEL
     meta_path = weights_path.parent / "feature_meta.json"
     if not weights_path.exists() or not meta_path.exists():
         raise FileNotFoundError(
@@ -336,16 +338,10 @@ def run_landmarks_loop(args, classes: List[str]) -> int:
             f"Model input dim ({model.input_shape[-1]}) != feature_meta.json dim ({feature_dim})"
         )
 
-    # Prefer exact logits layer for temperature scaling; fallback cleanly for older checkpoints.
-    try:
-        infer_model = tf.keras.Model(inputs=model.input, outputs=model.get_layer("logits").output)
-        uses_logits = True
-    except ValueError:
-        infer_model = model
-        uses_logits = False
+    infer_model, uses_logits = build_compiled_landmark_inference(model, feature_dim)
 
     def _calibrated_probs(x_batch: np.ndarray) -> np.ndarray:
-        raw_out = infer_model(x_batch, training=False).numpy()[0]
+        raw_out = infer_model(x_batch).numpy()[0]
         if uses_logits:
             logits = raw_out
         else:
@@ -358,6 +354,8 @@ def run_landmarks_loop(args, classes: List[str]) -> int:
     cap = cv2.VideoCapture(args.camera)
     if not cap.isOpened():
         raise RuntimeError(f"Could not open webcam index {args.camera}.")
+    # Some camera backends honor this and stop queuing stale frames.
+    cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
 
     smoother = RollingMajorityVote(args.smooth_window)
     candidate_label: Optional[str] = None
@@ -432,7 +430,8 @@ def run_landmarks_loop(args, classes: List[str]) -> int:
                     vec_s = (vec - feat_mean) / feat_std
                     probs = _calibrated_probs(np.expand_dims(vec_s, axis=0))
 
-                    top_indices = np.argsort(probs)[::-1][:3]
+                    top_indices = np.argpartition(probs, -min(3, len(probs)))[-min(3, len(probs)):]
+                    top_indices = top_indices[np.argsort(probs[top_indices])[::-1]]
                     top_k = [(model_classes[int(i)], float(probs[int(i)])) for i in top_indices]
                     top1_lbl, top1_conf = top_k[0]
                     top2_lbl = top_k[1][0] if len(top_k) > 1 else None
@@ -477,13 +476,14 @@ def run_landmarks_loop(args, classes: List[str]) -> int:
                             vote_label = "PENDING"
                             gate_reason = "tracking"
 
-                    mp_drawing.draw_landmarks(
-                        frame,
-                        hand_landmarks,
-                        mp_hands.HAND_CONNECTIONS,
-                        joint_spec,
-                        bone_spec,
-                    )
+                    if not args.no_draw_landmarks:
+                        mp_drawing.draw_landmarks(
+                            frame,
+                            hand_landmarks,
+                            mp_hands.HAND_CONNECTIONS,
+                            joint_spec,
+                            bone_spec,
+                        )
                 else:
                     candidate_label = None
                     candidate_streak = 0
@@ -697,6 +697,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--classes-txt", type=Path, default=config.CLASSES_TXT)
     parser.add_argument("--device", choices=("auto", "cpu", "0"), default="auto")
     parser.add_argument("--mirror", action="store_true", help="Horizontally flip webcam frame (note: mirrors ASL handedness).")
+    parser.add_argument("--no-draw-landmarks", action="store_true", help="Skip drawing the 21-point skeleton overlay to reduce display overhead.")
     parser.add_argument("--max-frames", type=int, default=0, help="Stop after N frames (0 = run until q/ESC).")
     parser.add_argument("--cache-dir", type=Path, default=config.CACHE_DIR)
     return parser

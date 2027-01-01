@@ -137,11 +137,11 @@ Outputs in `models\yolo\`: `best.pt`, `metrics.json`, and YOLOv5 logs under `mod
 
 ### Model 3 — Landmark ResNet-MLP
 ```powershell
-# Extract detected-hand landmarks from the prepared splits
-python -m scripts.extract_landmarks --source-dir data\yolo\images --source-layout yolo_flat
+# Extract detected-hand landmarks from all 3,000 images per class
+python -m scripts.extract_landmarks --source-dir data\raw\asl_alphabet_train\asl_alphabet_train --source-layout raw_class_dirs --max-per-class 0 --output-dir data\landmarks\full
 
 # Train the 28 detected-hand sign classes; keep the prior checkpoint intact
-python src\train_landmarks.py --no-calib --device cpu --output-dir models\landmarks\retrained_28
+python src\train_landmarks.py --no-calib --device cpu --data-dir data\landmarks\full --output-dir models\landmarks\full_28
 ```
 
 The landmark classifier excludes `nothing`: no-hand frames have no landmark vector. Its test metrics therefore cover the 28 detected-hand sign classes, and webcam inference reports “No hand” when MediaPipe finds none. Add `--mirror-augment` only if a separate holdout shows mirrored samples keep their labels valid. For webcam calibration, collect multiple sessions and signers, and keep final evaluation sessions out of calibration.
@@ -155,7 +155,7 @@ python src\benchmark.py --warmup 10 --runs 50 --device cpu
 Get-Content reports\benchmark.md
 ```
 
-This report compares CNN classification accuracy/macro F1 with YOLO detection precision/recall/mAP, checkpoint sizes, and model-only latency. These quality metrics measure different tasks and are not a direct accuracy ranking. The benchmark currently does not evaluate the landmark model. Check each report's sample count and classes evaluated; landmark metrics exclude `nothing`.
+This report includes CNN, landmark, and YOLO quality metrics, checkpoint sizes, and model-only latency. The classifier accuracy and detector mAP measure different tasks, so the table is not a direct accuracy ranking. The landmark timing uses precomputed features and excludes MediaPipe; it is not end-to-end webcam FPS. Check each report's sample count and classes evaluated; the landmark metrics exclude `nothing`.
 
 ---
 
@@ -168,8 +168,8 @@ python src\webcam_infer.py --model cnn --camera 0 --smooth-window 7
 # Model 2: Local YOLOv5 DetectMultiBackend (no torch.hub remote download)
 python src\webcam_infer.py --model yolo --camera 0 --smooth-window 7 --conf-thresh 0.35
 
-# Model 3: MediaPipe landmarks -> geometric features -> corrected 28-class ResNet-MLP
-python src\webcam_infer.py --model landmarks --weights models\landmarks\retrained_28\best_landmark_mlp.keras --camera 0 --smooth-window 7
+# Model 3: MediaPipe landmarks -> geometric features -> full-data 28-class ResNet-MLP
+python src\webcam_infer.py --model landmarks --camera 0 --smooth-window 7
 ```
 
 - Press **`q`** or **`ESC`** to exit cleanly.
@@ -184,7 +184,7 @@ python src\webcam_infer.py --model landmarks --weights models\landmarks\retraine
 2. Every downstream script calls `config.load_canonical_classes()`, which cross-checks that `classes.json` and `classes.txt` match identically and computes a **SHA-256 fingerprint** (`classes_sha256`).
 3. **`src/train_cnn.py`** passes `class_names=classes` explicitly to `image_dataset_from_directory()` so Keras never re-infers shifted indices.
 4. **`src/train_yolo.py`** asserts that `data/yolo/data.yaml`'s `nc` and `names` match `classes.json` byte-for-byte before launching YOLOv5.
-5. **`src/benchmark.py`** records whether the CNN and YOLO `metrics.json` files share the same `classes_sha256` and flags any mismatch immediately. This checks label ordering only, not task equivalence.
+5. **`src/benchmark.py`** checks available model metric files against the canonical `classes_sha256`. This checks class ordering only, not task equivalence.
 
 ---
 
@@ -194,7 +194,7 @@ python src\webcam_infer.py --model landmarks --weights models\landmarks\retraine
 - **Non-`nothing` zero-hand skips:** On images of actual signs where MediaPipe fails to detect a hand, the script logs the count in `data/prepare_report.json` and skips the sample so neither model trains on missing/unreliable crops.
 - **Static Kaggle vs. live webcam domain shift:** The Kaggle ASL Alphabet dataset has controlled backgrounds, lighting, and mostly centered single-hand framing. Real-world webcams introduce motion blur, cluttered backgrounds, varied skin tones/lighting, and left-vs-right hand differences. Expect live webcam accuracy to be lower than held-out Kaggle test accuracy unless you fine-tune on webcam frames collected in your own environment.
 - **Dynamic letters (`J`, `Z`):** ASL `J` and `Z` are motion signs represented as static snapshots in this dataset.
-- **Benchmark scope:** `benchmark.py` times the CNN and YOLO model forward passes only (`batch=1`), not full webcam pipelines, and does not currently benchmark the landmark model. Live inference also includes camera capture, preprocessing, and (for CNN/landmark modes) MediaPipe hand detection.
+- **Benchmark scope:** `benchmark.py` times CNN, landmark, and YOLO model forward passes only (`batch=1`), not full webcam pipelines. Landmark timing uses precomputed features; live FPS also includes camera capture, MediaPipe, preprocessing, overlays, and display.
 - **Mirror augmentation:** Landmark horizontal mirroring is disabled by default because it can change sign orientation while retaining the original label. Enable it only after validating the affected signs on a separate holdout.
 
 ---
@@ -233,7 +233,7 @@ python src\webcam_infer.py --model landmarks --weights models\landmarks\retraine
    - Fits feature scaling on training data and temperature scaling on validation data, then reports per-class test metrics and the evaluated class count.
 
 6. **`src/benchmark.py`**
-   - Loads both checkpoints locally (`tf.keras.models.load_model` and YOLOv5 `DetectMultiBackend`).
+   - Loads available checkpoints locally (`tf.keras.models.load_model` and YOLOv5 `DetectMultiBackend`).
    - Runs warmup iterations followed by timed `batch=1` forward passes to report mean/median/p95 latency (ms) and FPS alongside accuracy/mAP and checkpoint sizes in `reports/benchmark.md`.
 
 7. **`src/webcam_infer.py`**

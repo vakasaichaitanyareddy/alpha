@@ -1,11 +1,11 @@
-"""Side-by-side local benchmark comparing Model 1 (CNN) and Model 2 (YOLOv5).
+"""Local latency and quality benchmark for the ASL recognition models.
 
 Measures and compares:
   - Test accuracy / macro F1 (CNN) vs precision / recall / mAP@0.5 / mAP@0.5:0.95 (YOLOv5)
   - Checkpoint file size (MB)
   - Live single-image (batch=1) inference latency: mean, median, p95 (ms)
   - Throughput (FPS = 1000 / mean_latency_ms)
-  - Canonical class-order SHA-256 verification across both models
+  - Canonical class-order SHA-256 verification across available models
 
 Writes a clean Markdown report to reports/benchmark.md.
 ZERO external APIs or network calls.
@@ -29,6 +29,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 import config  # noqa: E402
+from src.landmark_runtime import build_compiled_landmark_inference  # noqa: E402
 
 
 def _load_json_if_exists(path: Path) -> Optional[dict]:
@@ -178,6 +179,65 @@ def benchmark_yolo(
     return stats
 
 
+def benchmark_landmarks(
+    weights_path: Path,
+    meta_path: Path,
+    test_npz: Path,
+    canonical_classes: List[str],
+    warmup: int,
+    runs: int,
+    device: str,
+) -> Optional[Dict[str, float]]:
+    """Measure the landmark MLP on real held-out feature vectors."""
+    if not weights_path.exists() or not meta_path.exists() or not test_npz.exists():
+        print("[SKIP] Landmark timing skipped — checkpoint, metadata, or test.npz missing")
+        return None
+    if device == "cpu":
+        os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
+
+    import tensorflow as tf
+
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    with np.load(test_npz, allow_pickle=True) as data:
+        X = data["X"].astype(np.float32)
+        y = data["y"].astype(np.int64)
+        data_sha = str(data["classes_sha256"])
+    if data_sha != meta.get("classes_sha256"):
+        raise ValueError("Landmark test data and feature metadata class fingerprints differ")
+    if X.ndim != 2 or X.shape[1] != int(meta["feature_dim"]):
+        raise ValueError("Landmark test feature shape does not match feature_meta.json")
+    model_classes = list(meta.get("model_classes", []))
+    expected_model_classes = [name for name in canonical_classes if name in model_classes]
+    if model_classes != expected_model_classes:
+        raise ValueError("Landmark model class order differs from canonical class order")
+    valid_ids = [i for i, name in enumerate(canonical_classes) if name in model_classes]
+    keep = np.isin(y, valid_ids)
+    X = X[keep]
+    if len(X) == 0:
+        raise ValueError("Landmark test split has no detected-hand samples")
+    mean = np.asarray(meta["mean"], dtype=np.float32)
+    std = np.asarray(meta["std"], dtype=np.float32)
+    X = (X - mean) / np.where(std < 1e-6, 1.0, std)
+
+    model = tf.keras.models.load_model(weights_path)
+    infer_model, _uses_logits = build_compiled_landmark_inference(model, X.shape[1])
+
+    sample = X[: min(len(X), max(1, runs + warmup))]
+    for i in range(warmup):
+        infer_model(sample[i % len(sample)][None, :]).numpy()
+
+    times_ms: List[float] = []
+    for i in range(runs):
+        x = sample[i % len(sample)][None, :]
+        t0 = time.perf_counter()
+        infer_model(x).numpy()
+        times_ms.append((time.perf_counter() - t0) * 1000.0)
+    stats = _latency_stats(times_ms)
+    stats["runs"] = runs
+    stats["real_samples"] = int(len(X))
+    return stats
+
+
 def _fmt(val, suffix: str = "", digits: int = 4) -> str:
     if val is None:
         return "N/A"
@@ -193,37 +253,39 @@ def build_markdown_report(
     yolo_metrics: Optional[dict],
     cnn_timing: Optional[dict],
     yolo_timing: Optional[dict],
+    landmark_metrics: Optional[dict],
+    landmark_timing: Optional[dict],
     alignment_status: str,
     warmup: int,
     runs: int,
     device: str,
 ) -> str:
     lines: List[str] = [
-        "# ASL Alphabet Recognition — Model 1 (CNN) vs Model 2 (YOLOv5) Benchmark",
+        "# ASL Alphabet Recognition — Model Benchmark",
         "",
         f"- **Generated (UTC):** `{datetime.now(timezone.utc).isoformat()}`",
         f"- **Canonical classes:** `{num_classes}` (SHA-256: `{classes_sha[:16]}...`)",
         f"- **Class-order alignment:** **{alignment_status}**",
         f"- **Timing protocol:** batch=1, warmup=`{warmup}`, timed runs=`{runs}`, device=`{device}`",
         "",
-        "## Side-by-Side Comparison",
+        "## Quality and Model-Only Timing",
         "",
-        "| Metric | Model 1: CNN (Keras + MediaPipe crop) | Model 2: YOLOv5 (PyTorch end-to-end) |",
-        "| :--- | :---: | :---: |",
-        f"| **Primary Quality Metric** | Test Accuracy: {_fmt(cnn_metrics.get('test_accuracy') if cnn_metrics else None)} | mAP@0.5: {_fmt(yolo_metrics.get('map50') if yolo_metrics else None)} |",
-        f"| **Secondary Quality Metrics** | Macro F1: {_fmt(cnn_metrics.get('macro_f1') if cnn_metrics else None)} / Loss: {_fmt(cnn_metrics.get('test_loss') if cnn_metrics else None)} | P: {_fmt(yolo_metrics.get('precision') if yolo_metrics else None)} / R: {_fmt(yolo_metrics.get('recall') if yolo_metrics else None)} / mAP@0.5:0.95: {_fmt(yolo_metrics.get('map50_95') if yolo_metrics else None)} |",
-        f"| **Input Resolution** | {_fmt(cnn_metrics.get('img_size') if cnn_metrics else None, 'x' + str(cnn_metrics.get('img_size')) if cnn_metrics else '')} RGB crop | {_fmt(yolo_metrics.get('img_size') if yolo_metrics else None, 'x' + str(yolo_metrics.get('img_size')) if yolo_metrics else '')} letterboxed |",
-        f"| **Checkpoint Size (MB)** | {_fmt(cnn_metrics.get('model_size_mb') if cnn_metrics else None, ' MB', 2)} | {_fmt(yolo_metrics.get('model_size_mb') if yolo_metrics else None, ' MB', 2)} |",
-        f"| **Mean Latency (ms)** | {_fmt(cnn_timing.get('mean_ms') if cnn_timing else None, ' ms', 2)} | {_fmt(yolo_timing.get('mean_ms') if yolo_timing else None, ' ms', 2)} |",
-        f"| **Median / p95 Latency (ms)** | {_fmt(cnn_timing.get('median_ms') if cnn_timing else None, ' ms', 2)} / {_fmt(cnn_timing.get('p95_ms') if cnn_timing else None, ' ms', 2)} | {_fmt(yolo_timing.get('median_ms') if yolo_timing else None, ' ms', 2)} / {_fmt(yolo_timing.get('p95_ms') if yolo_timing else None, ' ms', 2)} |",
-        f"| **Throughput (FPS, model only)** | {_fmt(cnn_timing.get('fps') if cnn_timing else None, ' FPS', 2)} | {_fmt(yolo_timing.get('fps') if yolo_timing else None, ' FPS', 2)} |",
-        f"| **Training Time (s)** | {_fmt(cnn_metrics.get('training_seconds') if cnn_metrics else None, ' s', 1)} | {_fmt(yolo_metrics.get('training_seconds') if yolo_metrics else None, ' s', 1)} |",
+        "| Metric | CNN classifier | Landmark classifier | YOLOv5 detector |",
+        "| :--- | :---: | :---: | :---: |",
+        f"| **Quality** | Accuracy {_fmt(cnn_metrics.get('test_accuracy') if cnn_metrics else None)}; macro F1 {_fmt(cnn_metrics.get('macro_f1') if cnn_metrics else None)} | Accuracy {_fmt(landmark_metrics.get('test_accuracy') if landmark_metrics else None)}; macro F1 {_fmt(landmark_metrics.get('macro_f1') if landmark_metrics else None)} | mAP@0.5 {_fmt(yolo_metrics.get('map50') if yolo_metrics else None)}; mAP@0.5:0.95 {_fmt(yolo_metrics.get('map50_95') if yolo_metrics else None)} |",
+        f"| **Test Samples / Classes** | {cnn_metrics.get('test_samples', 'N/A') if cnn_metrics else 'N/A'} / {cnn_metrics.get('num_classes', 'N/A') if cnn_metrics else 'N/A'} | {landmark_metrics.get('kaggle_test_metrics', {}).get('samples', 'N/A') if landmark_metrics else 'N/A'} / {landmark_metrics.get('kaggle_test_metrics', {}).get('classes_evaluated', 'N/A') if landmark_metrics else 'N/A'} | {yolo_metrics.get('eval_images', 'N/A') if yolo_metrics else 'N/A'} images / {yolo_metrics.get('num_classes', 'N/A') if yolo_metrics else 'N/A'} |",
+        f"| **Secondary Quality** | Loss {_fmt(cnn_metrics.get('test_loss') if cnn_metrics else None)} | ECE {_fmt(landmark_metrics.get('test_ece') if landmark_metrics else None)} | P {_fmt(yolo_metrics.get('precision') if yolo_metrics else None)} / R {_fmt(yolo_metrics.get('recall') if yolo_metrics else None)} |",
+        f"| **Checkpoint Size** | {_fmt(cnn_metrics.get('model_size_mb') if cnn_metrics else None, ' MB', 2)} | {_fmt(landmark_metrics.get('model_size_mb') if landmark_metrics else None, ' MB', 2)} | {_fmt(yolo_metrics.get('model_size_mb') if yolo_metrics else None, ' MB', 2)} |",
+        f"| **Mean Model Latency** | {_fmt(cnn_timing.get('mean_ms') if cnn_timing else None, ' ms', 2)} | {_fmt(landmark_timing.get('mean_ms') if landmark_timing else None, ' ms', 2)} | {_fmt(yolo_timing.get('mean_ms') if yolo_timing else None, ' ms', 2)} |",
+        f"| **Median / p95 Latency** | {_fmt(cnn_timing.get('median_ms') if cnn_timing else None, ' ms', 2)} / {_fmt(cnn_timing.get('p95_ms') if cnn_timing else None, ' ms', 2)} | {_fmt(landmark_timing.get('median_ms') if landmark_timing else None, ' ms', 2)} / {_fmt(landmark_timing.get('p95_ms') if landmark_timing else None, ' ms', 2)} | {_fmt(yolo_timing.get('median_ms') if yolo_timing else None, ' ms', 2)} / {_fmt(yolo_timing.get('p95_ms') if yolo_timing else None, ' ms', 2)} |",
+        f"| **Throughput (model only)** | {_fmt(cnn_timing.get('fps') if cnn_timing else None, ' FPS', 2)} | {_fmt(landmark_timing.get('fps') if landmark_timing else None, ' FPS', 2)} | {_fmt(yolo_timing.get('fps') if yolo_timing else None, ' FPS', 2)} |",
+        f"| **Training Time** | {_fmt(cnn_metrics.get('training_seconds') if cnn_metrics else None, ' s', 1)} | {_fmt(landmark_metrics.get('training_seconds') if landmark_metrics else None, ' s', 1)} | {_fmt(yolo_metrics.get('training_seconds') if yolo_metrics else None, ' s', 1)} |",
         "",
         "## Interpretation Notes",
         "",
-        "- **Pipeline scope:** CNN latency above measures the **classifier forward pass only**; during live webcam inference (`src/webcam_infer.py --model cnn`), MediaPipe Hands landmark detection adds per-frame overhead before cropping.",
+        "- **Pipeline scope:** These are model-only timings. Webcam FPS also includes camera capture, MediaPipe processing, feature or crop preparation, overlays, and display. The landmark timing uses precomputed features, so it excludes MediaPipe.",
         "- **Single-stage vs two-stage:** YOLOv5 localizes and classifies the hand in a single forward pass without needing MediaPipe at inference time.",
-        "- **Metric comparability:** Classification **Test Accuracy** (CNN on hand-cropped images) and detection **mAP@0.5** (YOLOv5 on full images with localization IoU >= 0.5) measure slightly different tasks and should be weighed alongside live webcam robustness.",
+        "- **Metric comparability:** CNN and landmark accuracy measure different classifier inputs; YOLO mAP measures detection and is not directly comparable. The landmark classifier has 28 outputs and excludes `nothing`; CNN has 29 classes. Test sample counts are shown to expose coverage differences.",
         "- **Zero cloud dependency:** All weights, metrics, and timing probes run 100% locally.",
         "",
     ]
@@ -231,7 +293,7 @@ def build_markdown_report(
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Benchmark Model 1 (CNN) vs Model 2 (YOLOv5) locally.")
+    parser = argparse.ArgumentParser(description="Benchmark ASL model quality and inference latency locally.")
     parser.add_argument("--cnn-weights", type=Path, default=config.CNN_BEST_MODEL)
     parser.add_argument("--cnn-metrics", type=Path, default=config.CNN_METRICS_JSON)
     parser.add_argument("--cnn-test-dir", type=Path, default=config.CNN_DATA_DIR / "test")
@@ -239,6 +301,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--yolo-metrics", type=Path, default=config.YOLO_METRICS_JSON)
     parser.add_argument("--yolo-test-dir", type=Path, default=config.YOLO_DATA_DIR / "images" / "test")
     parser.add_argument("--yolov5-dir", type=Path, default=config.DEFAULT_YOLOV5_DIR)
+    parser.add_argument("--landmark-weights", type=Path, default=config.LANDMARKS_BEST_MODEL)
+    parser.add_argument("--landmark-meta", type=Path, default=config.LANDMARKS_FEATURE_META)
+    parser.add_argument("--landmark-metrics", type=Path, default=config.LANDMARKS_METRICS_JSON)
+    parser.add_argument("--landmark-test-npz", type=Path, default=config.LANDMARKS_TEST_NPZ)
     parser.add_argument("--classes-json", type=Path, default=config.CLASSES_JSON)
     parser.add_argument("--classes-txt", type=Path, default=config.CLASSES_TXT)
     parser.add_argument("--output-md", type=Path, default=config.BENCHMARK_MD)
@@ -256,6 +322,7 @@ def main() -> int:
     classes, classes_sha = config.load_canonical_classes(args.classes_json, args.classes_txt)
     cnn_metrics = _load_json_if_exists(args.cnn_metrics)
     yolo_metrics = _load_json_if_exists(args.yolo_metrics)
+    landmark_metrics = _load_json_if_exists(args.landmark_metrics)
 
     # Verify canonical class-order SHA-256 across both models.
     mismatches: List[str] = []
@@ -263,14 +330,16 @@ def main() -> int:
         mismatches.append("CNN metrics classes_sha256 differs from canonical classes")
     if yolo_metrics and yolo_metrics.get("classes_sha256") != classes_sha:
         mismatches.append("YOLOv5 metrics classes_sha256 differs from canonical classes")
+    if landmark_metrics and landmark_metrics.get("classes_sha256") != classes_sha:
+        mismatches.append("Landmark metrics classes_sha256 differs from canonical classes")
 
     if mismatches:
         alignment_status = "MISMATCH (" + "; ".join(mismatches) + ")"
         print(f"[WARNING] {alignment_status}")
-    elif cnn_metrics and yolo_metrics:
-        alignment_status = "MATCH (CNN & YOLOv5 share identical canonical classes)"
+    elif sum(bool(x) for x in (cnn_metrics, yolo_metrics, landmark_metrics)) > 1:
+        alignment_status = "MATCH (available model artifacts share the canonical fingerprint)"
     else:
-        alignment_status = "PARTIAL (only one model metrics.json present so far)"
+        alignment_status = "PARTIAL (one or fewer model metrics files present)"
 
     cnn_img_size = int(cnn_metrics.get("img_size", config.IMG_SIZE)) if cnn_metrics else config.IMG_SIZE
     yolo_img_size = int(yolo_metrics.get("img_size", config.YOLO_IMG_SIZE)) if yolo_metrics else config.YOLO_IMG_SIZE
@@ -296,6 +365,17 @@ def main() -> int:
         device=args.device,
     )
 
+    print("[BENCH] Timing Model 3 (landmarks)...")
+    landmark_timing = benchmark_landmarks(
+        weights_path=args.landmark_weights,
+        meta_path=args.landmark_meta,
+        test_npz=args.landmark_test_npz,
+        canonical_classes=classes,
+        warmup=args.warmup,
+        runs=args.runs,
+        device=args.device if args.device != "0" else "auto",
+    )
+
     md = build_markdown_report(
         classes_sha=classes_sha,
         num_classes=len(classes),
@@ -303,6 +383,8 @@ def main() -> int:
         yolo_metrics=yolo_metrics,
         cnn_timing=cnn_timing,
         yolo_timing=yolo_timing,
+        landmark_metrics=landmark_metrics,
+        landmark_timing=landmark_timing,
         alignment_status=alignment_status,
         warmup=args.warmup,
         runs=args.runs,

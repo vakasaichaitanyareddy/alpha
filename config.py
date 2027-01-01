@@ -50,6 +50,12 @@ CNN_MODEL_DIR: Path = MODELS_DIR / "cnn"
 CNN_BEST_MODEL: Path = CNN_MODEL_DIR / "best_cnn.keras"
 CNN_METRICS_JSON: Path = CNN_MODEL_DIR / "metrics.json"
 
+LANDMARKS_MODEL_DIR: Path = MODELS_DIR / "landmarks"
+LANDMARKS_BEST_MODEL: Path = LANDMARKS_MODEL_DIR / "full_28" / "best_landmark_mlp.keras"
+LANDMARKS_FEATURE_META: Path = LANDMARKS_BEST_MODEL.parent / "feature_meta.json"
+LANDMARKS_METRICS_JSON: Path = LANDMARKS_BEST_MODEL.parent / "metrics.json"
+LANDMARKS_TEST_NPZ: Path = DATA_DIR / "landmarks" / "full" / "test.npz"
+
 YOLO_MODEL_DIR: Path = MODELS_DIR / "yolo"
 YOLO_BEST_MODEL: Path = YOLO_MODEL_DIR / "best.pt"
 YOLO_METRICS_JSON: Path = YOLO_MODEL_DIR / "metrics.json"
@@ -97,8 +103,8 @@ def configure_local_caches(cache_dir: Path = CACHE_DIR) -> Dict[str, str]:
 def compute_classes_sha256(classes: List[str]) -> str:
     """Return a stable SHA-256 fingerprint for an ordered class list.
 
-    Both CNN and YOLO record this fingerprint in metrics.json so benchmark.py
-    and webcam_infer.py can immediately detect class-order drift.
+    Classifier and detector artifacts record this fingerprint so benchmark.py
+    and webcam_infer.py can immediately detect canonical class-order drift.
     """
     payload = ("\n".join(classes) + "\n").encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
@@ -111,10 +117,10 @@ def load_canonical_classes(
     """Load and cross-verify the shared canonical class ordering.
 
     Why this matters:
-    CNN outputs a softmax vector of shape (batch, num_classes) whose column i
-    maps to classes[i]. YOLO writes integer class_id in every .txt label and
-    indexes data.yaml['names'][class_id]. If either file drifts from the
-    other, predictions will silently map to the wrong letter.
+    CNN and landmark classifiers output vectors whose column i maps to their
+    declared classes[i]. YOLO writes integer class_id in every .txt label and
+    indexes data.yaml['names'][class_id]. A fingerprint mismatch can silently
+    map predictions to the wrong letter.
     """
     classes_json = Path(classes_json)
     classes_txt = Path(classes_txt)
